@@ -39,6 +39,7 @@ jobs:
           targetPlatform: iOS
           buildName: ARChess3D
           buildsPath: build-ios
+          versioning: None
 
       - name: Archive Xcode project preserving executable permissions & symlinks
         run: |
