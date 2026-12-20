@@ -277,6 +277,7 @@ final class ChessBoard3DScene {
                 hMat.diffuse.contents = UIColor.clear
                 hBox.materials = [hMat]
                 let hNode = SCNNode(geometry: hBox)
+                hNode.name = "TILE_\(f)_\(r)"
                 hNode.position = squareToLocalPos(BoardCoord(file: f, rank: r), y: 0.0126)
                 hNode.isHidden = true
                 boardRoot.addChildNode(hNode)
@@ -473,7 +474,6 @@ final class ChessBoard3DScene {
         if let baseGeo = pieceModels[piece.type]?.copy() as? SCNGeometry {
             baseGeo.materials = [mat]
             let meshNode = SCNNode(geometry: baseGeo)
-            meshNode.name = holder.name
             let s: Float = 0.032
             meshNode.scale = SCNVector3(s, s, s)
             // OBJ knight faces +Z; in SceneKit White faces -Z (toward Black), Black faces +Z (toward White)
@@ -483,7 +483,6 @@ final class ChessBoard3DScene {
             let cyl = SCNCylinder(radius: 0.009, height: 0.032)
             cyl.materials = [mat]
             let n = SCNNode(geometry: cyl)
-            n.name = holder.name
             n.position = SCNVector3(0, 0.016, 0)
             holder.addChildNode(n)
         }

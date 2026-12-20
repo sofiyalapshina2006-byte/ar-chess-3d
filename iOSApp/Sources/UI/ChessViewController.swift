@@ -36,10 +36,17 @@ final class ChessViewController: UIViewController {
     private var markerHideTimer: Timer?
     private var lastAnnouncedStatus: GameStatus = .playing
 
+    private final class PassThroughView: UIView {
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let hit = super.hitTest(point, with: event)
+            return hit === self ? nil : hit
+        }
+    }
+
     // Views
     private let cameraContainer = UIView()
     private let scnView = SCNView()
-    private let hudContainer = UIView()
+    private let hudContainer = PassThroughView()
 
     // Top bar
     private let connDot = UIView()
@@ -221,8 +228,18 @@ final class ChessViewController: UIViewController {
     @objc private func handleSceneTap(_ gesture: UITapGestureRecognizer) {
         guard localSide != .none && isBoardVisible && promoModal.isHidden && sideModal.isHidden && videoModal.isHidden else { return }
         let pt = gesture.location(in: scnView)
-        let hits = scnView.hitTest(pt, options: [.searchMode: SCNHitTestSearchMode.closest.rawValue])
-        guard let first = hits.first, let tapped = board3D.coordFromHitNode(first.node) else { return }
+        let hits = scnView.hitTest(pt, options: [
+            .searchMode: SCNHitTestSearchMode.all.rawValue,
+            .ignoreHiddenNodes: true
+        ])
+        var tappedCoord: BoardCoord? = nil
+        for hit in hits {
+            if let c = board3D.coordFromHitNode(hit.node) {
+                tappedCoord = c
+                break
+            }
+        }
+        guard let tapped = tappedCoord else { return }
 
         if engine.currentTurn != localSide {
             showToast("Сейчас ход соперника")
@@ -900,6 +917,7 @@ final class ChessViewController: UIViewController {
         toastView.backgroundColor = colPanelDark
         toastView.layer.cornerRadius = 12
         toastView.isHidden = true
+        toastView.isUserInteractionEnabled = false
         view.addSubview(toastView)
 
         toastLabel.translatesAutoresizingMaskIntoConstraints = false
