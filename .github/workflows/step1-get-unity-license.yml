@@ -1,0 +1,22 @@
+name: "Step 1: Get Unity License File (.alf)"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  request-activation:
+    name: Generate Unity_v6000.0.84f1.alf
+    runs-on: ubuntu-latest
+    steps:
+      - name: Request Unity Manual Activation File
+        id: getManualLicenseFile
+        uses: game-ci/unity-request-activation-file@v2
+        with:
+          unityVersion: 6000.0.84f1
+
+      - name: Upload .alf Activation File
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unity-Activation-File-ALF
+          path: ${{ steps.getManualLicenseFile.outputs.filePath }}
+          retention-days: 7

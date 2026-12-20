@@ -1,0 +1,5 @@
+{
+  "databaseUrl": "https://ar-chess-3d-default-rtdb.firebaseio.com",
+  "roomId": "chess_match_1",
+  "pollIntervalSeconds": 0.65
+}

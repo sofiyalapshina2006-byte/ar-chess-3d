@@ -1,0 +1,40 @@
+workflows:
+  ar-chess-ios-ipa:
+    name: AR Chess 3D — iOS IPA Build (Cloud Mac)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      vars:
+        UNITY_PROJECT_PATH: "UnityProject"
+        XCODE_EXPORT_DIR: "build_ios_xcode"
+    scripts:
+      - name: Export Xcode project from Unity
+        script: |
+          $UNITY_HOME/Contents/MacOS/Unity \
+            -batchmode -quit -nographics \
+            -projectPath "$CM_BUILD_DIR/$UNITY_PROJECT_PATH" \
+            -buildTarget iOS \
+            -executeMethod ARChess.EditorTools.ARChessProjectBuilder.ExportIOSXcodeProject \
+            -logFile unity_ios.log
+      - name: Compile Xcode project & package ARChess.ipa
+        script: |
+          set -e
+          XCODE_DIR="$CM_BUILD_DIR/Build/iOS_Xcode"
+          xcodebuild \
+            -project "$XCODE_DIR/Unity-iPhone.xcodeproj" \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$XCODE_DIR/DerivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+          APP_PATH=$(find "$XCODE_DIR/DerivedData/Build/Products/Release-iphoneos" -name "*.app" -maxdepth 2 | head -n 1)
+          mkdir -p "$CM_BUILD_DIR/Payload"
+          cp -R "$APP_PATH" "$CM_BUILD_DIR/Payload/"
+          cd "$CM_BUILD_DIR"
+          zip -r -y Build/ARChess.ipa Payload
+    artifacts:
+      - Build/ARChess.ipa
+      - unity_ios.log

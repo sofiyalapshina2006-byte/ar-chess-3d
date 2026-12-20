@@ -1,0 +1,119 @@
+name: "Step 2: Build iOS IPA (ARChess.ipa)"
+
+on:
+  workflow_dispatch:
+
+jobs:
+  export-xcode:
+    name: "Stage 1: Export Xcode Project (Unity 6000.0.84f1)"
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Pre-encode video to native iOS H.264 (avoids Linux VideoClipImporter hang)
+        run: |
+          set -e
+          VID="UnityProject/Assets/ARChess/Video/ARChessIntro.mp4"
+          META="UnityProject/Assets/ARChess/Video/ARChessIntro.mp4.meta"
+          if [ -f "$VID" ]; then
+            ffmpeg -y -i "$VID" \
+              -c:v libx264 -profile:v baseline -level 3.1 \
+              -pix_fmt yuv420p -movflags +faststart -an \
+              "${VID}.h264.mp4"
+            mv "${VID}.h264.mp4" "$VID"
+          fi
+          if [ -f "$META" ]; then
+            sed -i 's/enableTranscoding: 1/enableTranscoding: 0/g' "$META"
+          fi
+
+      - name: Build Unity iOS Xcode Project
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          unityVersion: 6000.0.84f1
+          projectPath: UnityProject
+          targetPlatform: iOS
+          buildName: ARChess3D
+          buildsPath: build-ios
+
+      - name: Archive Xcode project preserving executable permissions & symlinks
+        run: |
+          set -e
+          ls -la build-ios/iOS/
+          tar -czf xcode-project.tar.gz -C build-ios/iOS .
+          ls -lh xcode-project.tar.gz
+
+      - name: Upload Xcode Project Tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcode-project-tar
+          path: xcode-project.tar.gz
+          retention-days: 3
+
+  compile-ipa:
+    name: "Stage 2: Compile ARChess.ipa on Cloud Mac (Xcode)"
+    needs: export-xcode
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Download Xcode Project Tarball
+        uses: actions/download-artifact@v4
+        with:
+          name: xcode-project-tar
+          path: .
+
+      - name: Extract Xcode project & ensure scripts are executable
+        run: |
+          set -e
+          mkdir -p xcode-src
+          tar -xzf xcode-project.tar.gz -C xcode-src
+          find xcode-src -name "*.sh" -exec chmod +x {} +
+          ls -la xcode-src
+
+      - name: Compile with Xcode & package ARChess.ipa
+        run: |
+          set -e
+          PROJ_PATH=$(find xcode-src -name "Unity-iPhone.xcodeproj" -maxdepth 3 | head -n 1)
+          if [ -z "$PROJ_PATH" ]; then
+            echo "ERROR: Unity-iPhone.xcodeproj not found!"
+            find xcode-src -maxdepth 3
+            exit 1
+          fi
+          XCODE_DIR=$(dirname "$PROJ_PATH")
+          echo "Compiling Xcode project at: $PROJ_PATH"
+
+          xcodebuild \
+            -project "$PROJ_PATH" \
+            -scheme Unity-iPhone \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath "$XCODE_DIR/DerivedData" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_BITCODE=NO \
+            build
+
+          APP_PATH=$(find "$XCODE_DIR/DerivedData/Build/Products/Release-iphoneos" -name "*.app" -maxdepth 2 | head -n 1)
+          if [ -z "$APP_PATH" ]; then
+            echo "ERROR: Compiled .app not found!"
+            exit 1
+          fi
+          echo "Found compiled .app: $APP_PATH"
+
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -y ARChess.ipa Payload
+          ls -lh ARChess.ipa
+
+      - name: Upload ARChess.ipa Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ARChess-iOS-IPA
+          path: ARChess.ipa
+          retention-days: 30
