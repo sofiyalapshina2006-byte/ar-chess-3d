@@ -206,38 +206,44 @@ final class FirebaseChessService {
 
         URLSession.shared.dataTask(with: req) { [weak self] data, _, err in
             guard let self = self else { return }
-            defer { self.isFetching = false }
 
             if err != nil {
-                self.updateConnection(false, "Ожидание сети Firebase...")
-                return
-            }
-
-            self.updateConnection(true, "Firebase Online")
-
-            guard let data = data,
-                  let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) else { return }
-
-            if text.isEmpty || text == "null" {
-                let initState = FirebaseGameStateDto.initial()
-                self.putState(initState, completion: nil)
-                return
-            }
-
-            guard let dto = try? JSONDecoder().decode(FirebaseGameStateDto.self, from: data),
-                  dto.board64.count == 64 else { return }
-
-            let changed = dto.version != self.lastAppliedVersion ||
-                dto.board64 != self.latestState.board64 ||
-                dto.whitePlayerId != self.latestState.whitePlayerId ||
-                dto.blackPlayerId != self.latestState.blackPlayerId
-
-            self.latestState = dto
-            if changed || !self.hasReceivedInitial {
-                let isInit = !self.hasReceivedInitial
-                self.hasReceivedInitial = true
-                self.lastAppliedVersion = dto.version
                 DispatchQueue.main.async {
+                    self.isFetching = false
+                    self.updateConnection(false, "Ожидание сети Firebase...")
+                }
+                return
+            }
+
+            let text = data.flatMap { String(data: $0, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            let parsedDto: FirebaseGameStateDto? = data.flatMap {
+                try? JSONDecoder().decode(FirebaseGameStateDto.self, from: $0)
+            }
+
+            DispatchQueue.main.async {
+                self.isFetching = false
+                self.updateConnection(true, "Firebase Online")
+
+                guard let text = text else { return }
+
+                if text.isEmpty || text == "null" {
+                    let initState = FirebaseGameStateDto.initial()
+                    self.putState(initState, completion: nil)
+                    return
+                }
+
+                guard let dto = parsedDto, dto.board64.count == 64 else { return }
+
+                let changed = dto.version != self.lastAppliedVersion ||
+                    dto.board64 != self.latestState.board64 ||
+                    dto.whitePlayerId != self.latestState.whitePlayerId ||
+                    dto.blackPlayerId != self.latestState.blackPlayerId
+
+                self.latestState = dto
+                if changed || !self.hasReceivedInitial {
+                    let isInit = !self.hasReceivedInitial
+                    self.hasReceivedInitial = true
+                    self.lastAppliedVersion = dto.version
                     self.onStateReceived?(dto, isInit)
                 }
             }

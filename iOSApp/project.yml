@@ -15,6 +15,19 @@ targets:
           - Info.plist
     info:
       path: Resources/Info.plist
+      properties:
+        CFBundleDevelopmentRegion: ru
+        CFBundleDisplayName: AR Chess 3D
+        CFBundleShortVersionString: "1.1.0"
+        CFBundleVersion: "2"
+        LSRequiresIPhoneOS: true
+        NSCameraUsageDescription: "Камера используется для распознавания AR-маркера и отображения 3D шахматной доски."
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIViewControllerBasedStatusBarAppearance: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.archess.firebase3d
@@ -27,7 +40,6 @@ targets:
         ENABLE_BITCODE: "NO"
     dependencies:
       - sdk: SceneKit.framework
-      - sdk: ModelIO.framework
       - sdk: AVFoundation.framework
       - sdk: CoreVideo.framework
       - sdk: UIKit.framework

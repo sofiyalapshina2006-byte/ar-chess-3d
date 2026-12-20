@@ -46,7 +46,8 @@ final class FiducialMarkerDetector {
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
 
-        guard let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return }
+        guard CVPixelBufferIsPlanar(pixelBuffer),
+              let base = CVPixelBufferGetBaseAddressOfPlane(pixelBuffer, 0) else { return }
         let srcW = CVPixelBufferGetWidthOfPlane(pixelBuffer, 0)
         let srcH = CVPixelBufferGetHeightOfPlane(pixelBuffer, 0)
         let bytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(pixelBuffer, 0)

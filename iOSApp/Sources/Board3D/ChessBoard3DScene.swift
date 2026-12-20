@@ -1,13 +1,15 @@
 import Foundation
 import SceneKit
-import SceneKit.ModelIO
-import ModelIO
 import AVFoundation
 import UIKit
 import simd
 
 enum TileHighlightState {
     case normal, selected, legalMove, legalCapture, lastMove, kingInCheck
+}
+
+final class ChessPieceNode: SCNNode {
+    var pieceKey: String = ""
 }
 
 final class ChessBoard3DScene {
@@ -22,19 +24,20 @@ final class ChessBoard3DScene {
     private let piecesContainer = SCNNode()
     private var tileNodes: [[SCNNode]] = []
     private var highlightNodes: [[SCNNode]] = []
-    private var pieceNodes: [[SCNNode?]] = Array(repeating: Array(repeating: nil, count: 8), count: 8)
+    private var pieceNodes: [[ChessPieceNode?]] = Array(repeating: Array(repeating: nil, count: 8), count: 8)
     private var pieceModels: [PieceType: SCNGeometry] = [:]
 
     private var turnOrbMat = SCNMaterial()
     private var whitePieceMat = SCNMaterial()
     private var blackPieceMat = SCNMaterial()
     private var goldMat = SCNMaterial()
+    private var videoScreenMat: SCNMaterial?
 
     let videoPlayer: AVPlayer?
     private var videoLooperObserver: NSObjectProtocol?
 
     init() {
-        // Setup looping AVPlayer for both 3D AR screen and UI Video Modal
+        // Dedicated looping AVPlayer for the 3D AR billboard
         if let url = Bundle.main.url(forResource: "ARChessIntro", withExtension: "mp4") {
             let item = AVPlayerItem(url: url)
             let player = AVPlayer(playerItem: item)
@@ -66,6 +69,9 @@ final class ChessBoard3DScene {
     }
 
     deinit {
+        videoPlayer?.pause()
+        videoScreenMat?.diffuse.contents = nil
+        videoPlayer?.replaceCurrentItem(with: nil)
         if let obs = videoLooperObserver {
             NotificationCenter.default.removeObserver(obs)
         }
@@ -131,15 +137,85 @@ final class ChessBoard3DScene {
             (.bishop, "Bishop"), (.queen, "Queen"), (.king, "King")
         ]
         for (type, name) in mapping {
-            if let url = Bundle.main.url(forResource: name, withExtension: "obj") {
-                let asset = MDLAsset(url: url)
-                asset.loadTextures()
-                if let mdlMesh = asset.childObjects(of: MDLMesh.self).first as? MDLMesh {
-                    mdlMesh.addNormals(withAttributeNamed: MDLVertexAttributeNormal, creaseThreshold: 0.5)
-                    pieceModels[type] = SCNGeometry(mdlMesh: mdlMesh)
+            if let url = Bundle.main.url(forResource: name, withExtension: "obj"),
+               let geo = parseObjGeometry(url: url) {
+                pieceModels[type] = geo
+            }
+        }
+    }
+
+    /// Pure-Swift Wavefront OBJ loader (zero ModelIO crashes, smooth area-weighted outward normals).
+    private func parseObjGeometry(url: URL) -> SCNGeometry? {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+        var verts: [SIMD3<Float>] = []
+        var indices: [UInt32] = []
+        verts.reserveCapacity(1024)
+        indices.reserveCapacity(4096)
+
+        text.enumerateLines { line, _ in
+            if line.hasPrefix("v ") {
+                let parts = line.split(separator: " ")
+                if parts.count >= 4,
+                   let x = Float(parts[1]),
+                   let y = Float(parts[2]),
+                   let z = Float(parts[3]) {
+                    verts.append(SIMD3<Float>(x, y, z))
+                }
+            } else if line.hasPrefix("f ") {
+                let parts = line.split(separator: " ")
+                if parts.count < 4 { return }
+                var faceIdx: [Int] = []
+                faceIdx.reserveCapacity(parts.count - 1)
+                for i in 1..<parts.count {
+                    let token = parts[i].split(separator: "/").first ?? parts[i]
+                    if let raw = Int(token) {
+                        let resolved = raw > 0 ? (raw - 1) : (verts.count + raw)
+                        if resolved >= 0 && resolved < verts.count {
+                            faceIdx.append(resolved)
+                        }
+                    }
+                }
+                if faceIdx.count >= 3 {
+                    let i0 = UInt32(faceIdx[0])
+                    for k in 1..<(faceIdx.count - 1) {
+                        indices.append(i0)
+                        indices.append(UInt32(faceIdx[k]))
+                        indices.append(UInt32(faceIdx[k + 1]))
+                    }
                 }
             }
         }
+
+        guard !verts.isEmpty && indices.count >= 3 else { return nil }
+
+        var accumNormals = Array(repeating: SIMD3<Float>(0, 0, 0), count: verts.count)
+        for i in stride(from: 0, to: indices.count - 2, by: 3) {
+            let a = Int(indices[i])
+            let b = Int(indices[i + 1])
+            let c = Int(indices[i + 2])
+            let n = simd_cross(verts[b] - verts[a], verts[c] - verts[a])
+            accumNormals[a] += n
+            accumNormals[b] += n
+            accumNormals[c] += n
+        }
+
+        var scnVerts: [SCNVector3] = []
+        var scnNorms: [SCNVector3] = []
+        scnVerts.reserveCapacity(verts.count)
+        scnNorms.reserveCapacity(verts.count)
+        for i in 0..<verts.count {
+            let v = verts[i]
+            scnVerts.append(SCNVector3(v.x, v.y, v.z))
+            let n = accumNormals[i]
+            let len = simd_length(n)
+            let nn = len > 1e-6 ? (n / len) : SIMD3<Float>(0, 1, 0)
+            scnNorms.append(SCNVector3(nn.x, nn.y, nn.z))
+        }
+
+        let vSrc = SCNGeometrySource(vertices: scnVerts)
+        let nSrc = SCNGeometrySource(normals: scnNorms)
+        let elem = SCNGeometryElement(indices: indices, primitiveType: .triangles)
+        return SCNGeometry(sources: [vSrc, nSrc], elements: [elem])
     }
 
     private func buildBoardGeometry() {
@@ -250,6 +326,7 @@ final class ChessBoard3DScene {
             vidMat.diffuse.contents = UIColor(red: 0.10, green: 0.14, blue: 0.22, alpha: 1.0)
         }
         vidMat.isDoubleSided = true
+        self.videoScreenMat = vidMat
 
         let screenPlane = SCNPlane(width: 0.172, height: 0.096)
         screenPlane.materials = [vidMat]
@@ -307,14 +384,18 @@ final class ChessBoard3DScene {
     }
 
     func applyTrackedPose(_ pose: simd_float4x4, smooth: Bool) {
+        let targetPos = SIMD3<Float>(pose.columns.3.x, pose.columns.3.y, pose.columns.3.z)
+        let targetRot = simd_quatf(pose)
+        guard targetPos.x.isFinite && targetPos.y.isFinite && targetPos.z.isFinite &&
+              targetRot.real.isFinite && targetRot.imag.x.isFinite else { return }
+
         anchorNode.isHidden = false
         ensureVideoPlaying()
         if !smooth {
-            anchorNode.simdTransform = pose
+            anchorNode.simdPosition = targetPos
+            anchorNode.simdOrientation = targetRot
             return
         }
-        let targetPos = SIMD3<Float>(pose.columns.3.x, pose.columns.3.y, pose.columns.3.z)
-        let targetRot = simd_quatf(pose)
         anchorNode.simdPosition = simd_mix(anchorNode.simdPosition, targetPos, SIMD3<Float>(repeating: 0.35))
         anchorNode.simdOrientation = simd_slerp(anchorNode.simdOrientation, targetRot, 0.35)
     }
@@ -334,7 +415,7 @@ final class ChessBoard3DScene {
                         pieceNodes[to.file][to.rank] = nil
                     }
                     let expectedKey = "\(destPiece.color.rawValue)_\(destPiece.type.rawValue)"
-                    if movingNode.value(forKey: "pieceKey") as? String == expectedKey {
+                    if movingNode.pieceKey == expectedKey {
                         pieceNodes[from.file][from.rank] = nil
                         pieceNodes[to.file][to.rank] = movingNode
                         movingNode.name = "PIECE_\(to.file)_\(to.rank)"
@@ -367,7 +448,7 @@ final class ChessBoard3DScene {
                     pieceNodes[f][r] = nil
                 } else {
                     let key = "\(expected.color.rawValue)_\(expected.type.rawValue)"
-                    let matches = (current?.value(forKey: "pieceKey") as? String) == key
+                    let matches = current?.pieceKey == key
                     if !matches {
                         current?.removeFromParentNode()
                         let spawned = spawnPieceNode(expected, at: BoardCoord(file: f, rank: r))
@@ -382,10 +463,10 @@ final class ChessBoard3DScene {
         }
     }
 
-    private func spawnPieceNode(_ piece: ChessPiece, at coord: BoardCoord) -> SCNNode {
-        let holder = SCNNode()
+    private func spawnPieceNode(_ piece: ChessPiece, at coord: BoardCoord) -> ChessPieceNode {
+        let holder = ChessPieceNode()
         holder.name = "PIECE_\(coord.file)_\(coord.rank)"
-        holder.setValue("\(piece.color.rawValue)_\(piece.type.rawValue)", forKey: "pieceKey")
+        holder.pieceKey = "\(piece.color.rawValue)_\(piece.type.rawValue)"
         holder.position = squareToLocalPos(coord)
 
         let mat = (piece.color == .white) ? whitePieceMat : blackPieceMat

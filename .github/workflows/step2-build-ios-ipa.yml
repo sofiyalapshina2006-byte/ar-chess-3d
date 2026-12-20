@@ -2,6 +2,11 @@ name: "Build Native iOS IPA (ARChess.ipa)"
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - "iOSApp/**"
+      - ".github/workflows/step2-build-ios-ipa.yml"
 
 jobs:
   build-ios-ipa:
@@ -53,6 +58,9 @@ jobs:
 
           APP_PATH=$(find DerivedData/Build/Products/Release-iphoneos -name "*.app" -maxdepth 2 | head -n 1)
           echo "Built app: $APP_PATH"
+          echo "=== Verifying compiled Info.plist ==="
+          plutil -p "$APP_PATH/Info.plist"
+          plutil -p "$APP_PATH/Info.plist" | grep -q "NSCameraUsageDescription"
           mkdir -p ../Payload
           cp -R "$APP_PATH" ../Payload/
           cd ..

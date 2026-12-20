@@ -60,9 +60,11 @@ final class ChessViewController: UIViewController {
     private let blackStatusLabel = UILabel()
     private let sideInfoLabel = UILabel()
 
-    // Video Modal
+    // Video Modal (dedicated AVPlayer independent from 3D AR billboard player)
     private let videoModal = UIView()
     private let videoHostView = UIView()
+    private var modalVideoPlayer: AVPlayer?
+    private var modalVideoObserver: NSObjectProtocol?
     private var modalVideoLayer: AVPlayerLayer?
     private let videoPlayPauseBtn = UIButton(type: .system)
 
@@ -116,6 +118,11 @@ final class ChessViewController: UIViewController {
         markerHideTimer?.invalidate()
         firebase.stopSync()
         cameraManager.stop()
+        modalVideoPlayer?.pause()
+        modalVideoPlayer?.replaceCurrentItem(with: nil)
+        if let obs = modalVideoObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
     }
 
     private func setupCameraAndScene() {
@@ -329,16 +336,18 @@ final class ChessViewController: UIViewController {
 
     @objc private func tapOpenVideo() {
         videoModal.isHidden = false
-        board3D.videoPlayer?.play()
+        modalVideoLayer?.frame = videoHostView.bounds
+        modalVideoPlayer?.play()
         videoPlayPauseBtn.setTitle("Пауза", for: .normal)
     }
 
     @objc private func tapCloseVideo() {
+        modalVideoPlayer?.pause()
         videoModal.isHidden = true
     }
 
     @objc private func tapVideoPlayPause() {
-        guard let player = board3D.videoPlayer else { return }
+        guard let player = modalVideoPlayer else { return }
         if player.rate > 0 {
             player.pause()
             videoPlayPauseBtn.setTitle("Играть", for: .normal)
@@ -734,7 +743,19 @@ final class ChessViewController: UIViewController {
         videoHostView.clipsToBounds = true
         card.addSubview(videoHostView)
 
-        if let player = board3D.videoPlayer {
+        if let url = Bundle.main.url(forResource: "ARChessIntro", withExtension: "mp4") {
+            let item = AVPlayerItem(url: url)
+            let player = AVPlayer(playerItem: item)
+            player.actionAtItemEnd = .none
+            self.modalVideoPlayer = player
+            self.modalVideoObserver = NotificationCenter.default.addObserver(
+                forName: .AVPlayerItemDidPlayToEndTime,
+                object: item,
+                queue: .main
+            ) { [weak player] _ in
+                player?.seek(to: .zero)
+                player?.play()
+            }
             let layer = AVPlayerLayer(player: player)
             layer.videoGravity = .resizeAspect
             videoHostView.layer.addSublayer(layer)

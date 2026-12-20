@@ -62,7 +62,11 @@ final class ARCameraSessionManager: NSObject, AVCaptureVideoDataOutputSampleBuff
         videoQueue.async { [weak self] in
             guard let self = self else { return }
             self.session.beginConfiguration()
-            self.session.sessionPreset = .vga640x480
+            if self.session.canSetSessionPreset(.vga640x480) {
+                self.session.sessionPreset = .vga640x480
+            } else if self.session.canSetSessionPreset(.medium) {
+                self.session.sessionPreset = .medium
+            }
 
             guard let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
                   let input = try? AVCaptureDeviceInput(device: device),
