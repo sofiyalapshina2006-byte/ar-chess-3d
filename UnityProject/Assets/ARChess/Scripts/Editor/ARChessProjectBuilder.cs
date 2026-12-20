@@ -101,7 +101,8 @@ namespace ARChess.EditorTools
             }
             else
             {
-                Debug.LogError($"[ARChessBuilder] iOS export failed: {report.summary.result}");
+                Debug.LogError($"[ARChessBuilder] iOS export failed: {report.summary.result} (Errors: {report.summary.totalErrors})");
+                if (Application.isBatchMode) EditorApplication.Exit(1);
             }
         }
 
@@ -121,6 +122,10 @@ namespace ARChess.EditorTools
 
         private static void ConfigureVideoImporter()
         {
+#if UNITY_EDITOR_LINUX
+            Debug.Log("[ARChessBuilder] Headless Linux CI detected — using pre-encoded native iOS H.264 video without Unity re-transcoding.");
+            return;
+#else
             var importer = AssetImporter.GetAtPath(VideoClipPath) as VideoClipImporter;
             if (importer == null)
             {
@@ -142,6 +147,7 @@ namespace ARChess.EditorTools
             importer.SetTargetSettings("Standalone", targetSettings);
             importer.SaveAndReimport();
             Debug.Log("[ARChessBuilder] Configured H.264 video transcoding for Android & iOS.");
+#endif
         }
 
         private static Material[] EnsureRuntimeShadersIncluded()

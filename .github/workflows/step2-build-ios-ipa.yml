@@ -29,23 +29,47 @@ jobs:
             sed -i 's/enableTranscoding: 1/enableTranscoding: 0/g' "$META"
           fi
 
-      - name: Build Unity iOS Xcode Project
-        uses: game-ci/unity-builder@v4
+      - name: Export iOS Xcode Project using unityci/editor:ubuntu-6000.0.84f1-ios-3
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-        with:
-          unityVersion: 6000.0.84f1
-          projectPath: UnityProject
-          targetPlatform: iOS
-          buildName: ARChess3D
-          buildsPath: build-ios
-          versioning: None
+        run: |
+          set -e
+          docker run --rm \
+            -v "$PWD:/workspace" \
+            -w /workspace \
+            -e UNITY_LICENSE \
+            unityci/editor:ubuntu-6000.0.84f1-ios-3 \
+            bash -c '
+              set -e
+              mkdir -p /root/.local/share/unity3d/Unity/licenses /root/.config/unity3d/Unity/licenses
+              printf "%s" "$UNITY_LICENSE" > /root/.local/share/unity3d/Unity/Unity_lic.ulf
+              printf "%s" "$UNITY_LICENSE" > /root/.local/share/unity3d/Unity/licenses/UnityEntitlementLicense.xml
+              printf "%s" "$UNITY_LICENSE" > /root/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml
+
+              echo "=== Registering manual license ==="
+              unity-editor -batchmode -quit -nographics -manualLicenseFile /root/.local/share/unity3d/Unity/Unity_lic.ulf -logFile - || true
+
+              echo "=== Exporting iOS Xcode Project ==="
+              xvfb-run --auto-servernum --server-args="-screen 0 640x480x24" \
+                unity-editor \
+                  -batchmode -quit -nographics \
+                  -projectPath /workspace/UnityProject \
+                  -buildTarget iOS \
+                  -executeMethod ARChess.EditorTools.ARChessProjectBuilder.ExportIOSXcodeProject \
+                  -logFile /workspace/unity_ios.log || {
+                    echo "=== UNITY EXPORT FAILED — TAIL OF unity_ios.log ==="
+                    tail -n 120 /workspace/unity_ios.log || true
+                    exit 1
+                  }
+
+              echo "=== UNITY EXPORT SUCCEEDED ==="
+              ls -la /workspace/Build/iOS_Xcode
+            '
 
       - name: Archive Xcode project preserving executable permissions & symlinks
         run: |
           set -e
-          ls -la build-ios/iOS/
-          tar -czf xcode-project.tar.gz -C build-ios/iOS .
+          tar -czf xcode-project.tar.gz -C Build/iOS_Xcode .
           ls -lh xcode-project.tar.gz
 
       - name: Upload Xcode Project Tarball
