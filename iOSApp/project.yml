@@ -1,0 +1,33 @@
+name: ARChess3D
+options:
+  bundleIdPrefix: com.archess
+  deploymentTarget:
+    iOS: "14.0"
+targets:
+  ARChess3D:
+    type: application
+    platform: iOS
+    deploymentTarget: "14.0"
+    sources:
+      - path: Sources
+      - path: Resources
+        excludes:
+          - Info.plist
+    info:
+      path: Resources/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.archess.firebase3d
+        PRODUCT_NAME: ARChess3D
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: "NO"
+        CODE_SIGNING_REQUIRED: "NO"
+        CODE_SIGN_IDENTITY: ""
+        ENABLE_BITCODE: "NO"
+    dependencies:
+      - sdk: SceneKit.framework
+      - sdk: ModelIO.framework
+      - sdk: AVFoundation.framework
+      - sdk: CoreVideo.framework
+      - sdk: UIKit.framework
