@@ -16,3 +16,8 @@ UnityProject/*.userprefs
 Build/
 build_apk.log
 *.log
+
+# Never commit Unity license files
+*.alf
+*.ulf
+push_to_github.bat
