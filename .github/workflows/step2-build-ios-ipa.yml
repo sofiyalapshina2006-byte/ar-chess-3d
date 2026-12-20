@@ -7,32 +7,39 @@ jobs:
   build-ios-ipa:
     name: "Compile ARChess.ipa on Cloud Mac (Xcode)"
     runs-on: macos-15-intel
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen & ffmpeg
+      - name: Download prebuilt XcodeGen binary (no slow Homebrew!)
         run: |
-          brew install xcodegen ffmpeg
+          set -e
+          curl -sSL -o xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip
+          unzip -q xcodegen.zip -d xcodegen_bin
+          chmod +x xcodegen_bin/xcodegen/bin/xcodegen
+          "$PWD/xcodegen_bin/xcodegen/bin/xcodegen" --version
 
-      - name: Prepare Shared 3D Models, Audio & Native H.264 Video
+      - name: Prepare Shared 3D Models, Audio & Apple H.264 Video
         run: |
           set -e
           mkdir -p iOSApp/Resources
           cp UnityProject/Assets/ARChess/Models/*.obj iOSApp/Resources/
           cp UnityProject/Assets/ARChess/Audio/*.wav iOSApp/Resources/
-          ffmpeg -y -i UnityProject/Assets/ARChess/Video/ARChessIntro.mp4 \
-            -c:v libx264 -profile:v baseline -level 3.1 \
-            -pix_fmt yuv420p -movflags +faststart -an \
-            iOSApp/Resources/ARChessIntro.mp4
+          # Use macOS built-in avconvert for fast native Apple H.264 MP4 (1 second, zero brew!)
+          /usr/bin/avconvert \
+            --preset Preset960x540 \
+            --source UnityProject/Assets/ARChess/Video/ARChessIntro.mp4 \
+            --output iOSApp/Resources/ARChessIntro.mp4 \
+            --replace || cp UnityProject/Assets/ARChess/Video/ARChessIntro.mp4 iOSApp/Resources/ARChessIntro.mp4
           ls -lh iOSApp/Resources/
 
       - name: Generate Xcode Project & Compile ARChess.ipa
         run: |
           set -e
+          XCODEGEN="$PWD/xcodegen_bin/xcodegen/bin/xcodegen"
           cd iOSApp
-          xcodegen generate
+          "$XCODEGEN" generate
           xcodebuild \
             -project ARChess3D.xcodeproj \
             -scheme ARChess3D \
